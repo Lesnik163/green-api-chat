@@ -6,9 +6,28 @@ export function formatTime(date = new Date()) {
 }
 
 export function getInitials(title) {
+  if (title.startsWith('@')) {
+    const letters = title.replace(/[^a-zA-Zа-яА-ЯёЁ]/g, '')
+    return (letters.slice(0, 2) || title.slice(1, 3)).toUpperCase()
+  }
+
   return title.replace(/\D/g, '').slice(-2) || title.slice(0, 2).toUpperCase()
 }
 
 export function normalizePhone(phone) {
-  return phone.replace(/\D/g, '')
+  let digits = phone.replace(/\D/g, '')
+
+  if (digits.length === 11 && digits.startsWith('8')) {
+    digits = `7${digits.slice(1)}`
+  }
+
+  if (digits.length === 10) {
+    digits = `7${digits}`
+  }
+
+  if (digits.length < 10 || digits.length > 15) {
+    return ''
+  }
+
+  return digits
 }
