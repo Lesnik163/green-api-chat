@@ -50,3 +50,46 @@ export async function loginWithCredentials(credentials) {
 
   return normalized
 }
+
+function getCheckAccountError(data) {
+  if (data?.reason === 'instance is starting or not authorized') {
+    return 'Инстанс не готов. Проверьте авторизацию и попробуйте снова.'
+  }
+
+  if (
+    data?.reason === 'rate_limit_exceeded' ||
+    data?.data?.reason === 'rate_limit_exceeded' ||
+    data?.reason === 'Rate limited by messenger'
+  ) {
+    return 'Telegram ограничил проверку номеров. Подождите и попробуйте позже.'
+  }
+
+  if (data?.reason === 'Messenger is temporarily unavailable') {
+    return 'Telegram временно недоступен. Попробуйте через несколько минут.'
+  }
+
+  return data?.reason || data?.message || 'Не удалось проверить номер телефона.'
+}
+
+export async function checkAccount(credentials, phone) {
+  const data = await request(credentials, 'checkAccount', {
+    method: 'POST',
+    body: { phoneNumber: Number(phone) },
+  })
+
+  if (data?.status === false) {
+    throw new Error(getCheckAccountError(data))
+  }
+
+  if (!data?.exist || !data?.chatId) {
+    throw new Error(
+      'На этом номере нет Telegram или номер скрыт настройками приватности.',
+    )
+  }
+
+  return {
+    chatId: String(data.chatId),
+    phone: String(data.phoneNumber || phone),
+    username: data.username || '',
+  }
+}

@@ -1,4 +1,4 @@
-const REQUEST_TIMEOUT_MS = 12000
+const REQUEST_TIMEOUT_MS = 20000
 
 function buildUrl(credentials, method) {
   const apiUrl = credentials.apiUrl.replace(/\/$/, '')
@@ -21,6 +21,7 @@ async function parseResponse(response) {
     const message =
       data?.message ||
       data?.error ||
+      data?.reason ||
       `GREEN-API вернул ошибку ${response.status}`
     throw new Error(message)
   }
@@ -33,8 +34,14 @@ export async function request(credentials, method, options = {}) {
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
 
   try {
+    const { body, headers, ...rest } = options
     const response = await fetch(buildUrl(credentials, method), {
-      ...options,
+      ...rest,
+      method: rest.method || (body ? 'POST' : 'GET'),
+      headers: body
+        ? { 'Content-Type': 'application/json', ...headers }
+        : headers,
+      body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     })
     return parseResponse(response)

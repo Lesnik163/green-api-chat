@@ -1,3 +1,6 @@
+import Composer from './Composer.jsx'
+import MessageBubble from './MessageBubble.jsx'
+
 export default function Conversation({
   chat,
   draft,
@@ -30,27 +33,16 @@ export default function Conversation({
           <div className="empty-state">Напишите первое сообщение</div>
         ) : (
           chat.messages.map((message) => (
-            <article
-              key={message.id}
-              className={`bubble ${message.outgoing ? 'out' : 'in'}`}
-            >
-              {message.text}
-              <time>{message.time}</time>
-            </article>
+            <MessageBubble key={message.id} message={message} />
           ))
         )}
       </div>
 
-      <form className="composer" onSubmit={onSendMessage}>
-        <input
-          value={draft}
-          onChange={(event) => onDraftChange(event.target.value)}
-          placeholder="Сообщение"
-        />
-        <button className="primary-btn" type="submit" disabled={!draft.trim()}>
-          Отправить
-        </button>
-      </form>
+      <Composer
+        draft={draft}
+        onDraftChange={onDraftChange}
+        onSendMessage={onSendMessage}
+      />
     </section>
   )
 }
