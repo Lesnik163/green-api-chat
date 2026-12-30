@@ -93,3 +93,16 @@ export async function checkAccount(credentials, phone) {
     username: data.username || '',
   }
 }
+
+export async function sendTextMessage(credentials, chatId, message) {
+  const data = await request(credentials, 'sendMessage', {
+    method: 'POST',
+    body: { chatId, message },
+  })
+
+  if (!data?.idMessage) {
+    throw new Error('GREEN-API не вернул идентификатор сообщения.')
+  }
+
+  return String(data.idMessage)
+}

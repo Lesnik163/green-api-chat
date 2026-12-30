@@ -1,8 +1,10 @@
 const REQUEST_TIMEOUT_MS = 20000
 
-function buildUrl(credentials, method) {
+function buildUrl(credentials, method, { query, pathSuffix } = {}) {
   const apiUrl = credentials.apiUrl.replace(/\/$/, '')
-  return `${apiUrl}/waInstance${credentials.idInstance}/${method}/${credentials.apiTokenInstance}`
+  const suffix = pathSuffix ? `/${pathSuffix}` : ''
+  const search = query ? `?${new URLSearchParams(query)}` : ''
+  return `${apiUrl}/waInstance${credentials.idInstance}/${method}/${credentials.apiTokenInstance}${suffix}${search}`
 }
 
 async function parseResponse(response) {
@@ -30,12 +32,26 @@ async function parseResponse(response) {
 }
 
 export async function request(credentials, method, options = {}) {
+  const {
+    body,
+    headers,
+    query,
+    pathSuffix,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    signal,
+    ...rest
+  } = options
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+  const abortFromParent = () => controller.abort()
+
+  if (signal) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', abortFromParent)
+  }
 
   try {
-    const { body, headers, ...rest } = options
-    const response = await fetch(buildUrl(credentials, method), {
+    const response = await fetch(buildUrl(credentials, method, { query, pathSuffix }), {
       ...rest,
       method: rest.method || (body ? 'POST' : 'GET'),
       headers: body
@@ -46,6 +62,10 @@ export async function request(credentials, method, options = {}) {
     })
     return parseResponse(response)
   } catch (error) {
+    if (signal?.aborted) {
+      throw error
+    }
+
     const isNetworkError =
       !(error instanceof Error) ||
       error.name === 'AbortError' ||
@@ -58,5 +78,6 @@ export async function request(credentials, method, options = {}) {
     throw new Error('Не удалось связаться с GREEN-API. Проверьте apiUrl и интернет.')
   } finally {
     clearTimeout(timeoutId)
+    signal?.removeEventListener('abort', abortFromParent)
   }
 }
