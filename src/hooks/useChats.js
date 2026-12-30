@@ -1,119 +1,76 @@
-import { useCallback, useMemo, useState } from 'react'
-import { checkAccount, sendTextMessage } from '../api/greenApi.js'
-import {
-  MAX_MESSAGE_LENGTH,
-  appendMessage,
-  createChatFromAccount,
-} from '../utils/chats.js'
-import { formatTime, formatTimestamp, normalizePhone } from '../utils/chat.js'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { checkAccount } from '../api/greenApi.js'
+import { appendMessage, upsertAccountChat } from '../utils/chats.js'
+import { formatTimestamp, normalizePhone } from '../utils/chat.js'
 
 export default function useChats(session) {
   const [chats, setChats] = useState([])
   const [activeChatId, setActiveChatId] = useState(null)
   const [phone, setPhone] = useState('')
-  const [draft, setDraft] = useState('')
   const [showNewChat, setShowNewChat] = useState(false)
   const [creatingChat, setCreatingChat] = useState(false)
   const [createError, setCreateError] = useState('')
-  const [sending, setSending] = useState(false)
-  const [sendError, setSendError] = useState('')
+  const pendingLookup = useRef(null)
+  const activeChat = chats.find((chat) => chat.id === activeChatId) ?? null
 
-  const activeChat = useMemo(
-    () => chats.find((chat) => chat.id === activeChatId) ?? null,
-    [chats, activeChatId],
-  )
+  useEffect(() => () => pendingLookup.current?.abort(), [])
 
-  const resetNewChatForm = useCallback(() => {
+  function openChat(chatId) {
+    pendingLookup.current?.abort()
+    pendingLookup.current = null
+    setCreatingChat(false)
+    setActiveChatId(chatId)
     setPhone('')
     setCreateError('')
     setShowNewChat(false)
-  }, [])
+  }
 
-  const openChat = useCallback(
-    (chatId) => {
-      setActiveChatId(chatId)
-      resetNewChatForm()
-    },
-    [resetNewChatForm],
-  )
-
-  const toggleNewChat = useCallback(() => {
-    setShowNewChat((value) => !value)
+  function toggleNewChat() {
+    if (showNewChat) {
+      pendingLookup.current?.abort()
+      pendingLookup.current = null
+      setCreatingChat(false)
+    }
+    setShowNewChat(!showNewChat)
     setCreateError('')
-  }, [])
+  }
 
-  const createChat = useCallback(
-    async (event) => {
-      event.preventDefault()
-      const normalizedPhone = normalizePhone(phone)
-      if (!normalizedPhone || creatingChat) return
+  async function createChat(event) {
+    event.preventDefault()
+    const normalizedPhone = normalizePhone(phone)
+    if (!normalizedPhone || pendingLookup.current) return
 
-      const existingByPhone = chats.find((chat) => chat.phone === normalizedPhone)
-      if (existingByPhone) {
-        openChat(existingByPhone.id)
-        return
-      }
+    const existing = chats.find((chat) => chat.phone === normalizedPhone)
+    if (existing) {
+      openChat(existing.id)
+      return
+    }
 
-      setCreatingChat(true)
-      setCreateError('')
+    const controller = new AbortController()
+    pendingLookup.current = controller
+    setCreatingChat(true)
+    setCreateError('')
 
-      try {
-        const account = await checkAccount(session, normalizedPhone)
-        const existingById = chats.find((chat) => chat.id === account.chatId)
-
-        if (existingById) {
-          openChat(existingById.id)
-          return
-        }
-
-        const nextChat = createChatFromAccount(account)
-        setChats((current) => [nextChat, ...current])
-        setActiveChatId(nextChat.id)
-        resetNewChatForm()
-      } catch (error) {
+    try {
+      const account = await checkAccount(session, normalizedPhone, controller.signal)
+      if (controller.signal.aborted) return
+      setChats((current) => upsertAccountChat(current, account))
+      openChat(account.chatId)
+    } catch (error) {
+      if (!controller.signal.aborted) {
         setCreateError(error.message || 'Не удалось создать чат.')
-      } finally {
+      }
+    } finally {
+      if (pendingLookup.current === controller) {
+        pendingLookup.current = null
         setCreatingChat(false)
       }
-    },
-    [chats, creatingChat, openChat, phone, resetNewChatForm, session],
-  )
+    }
+  }
 
-  const sendMessage = useCallback(
-    async (event) => {
-      event.preventDefault()
-      const text = draft.trim()
-      if (!text || !activeChat || sending) return
-
-      if (text.length > MAX_MESSAGE_LENGTH) {
-        setSendError('Сообщение длиннее 4096 символов.')
-        return
-      }
-
-      setSending(true)
-      setSendError('')
-
-      try {
-        const idMessage = await sendTextMessage(session, activeChat.id, text)
-        const message = {
-          id: idMessage,
-          text,
-          outgoing: true,
-          time: formatTime(),
-        }
-
-        setChats((current) =>
-          appendMessage(current, activeChat.id, message, activeChat),
-        )
-        setDraft('')
-      } catch (error) {
-        setSendError(error.message || 'Не удалось отправить сообщение.')
-      } finally {
-        setSending(false)
-      }
-    },
-    [activeChat, draft, sending, session],
-  )
+  const addMessage = useCallback((chatId, message, meta) => {
+    setChats((current) => appendMessage(current, chatId, message, meta))
+  }, [])
 
   const addIncomingMessage = useCallback((incoming) => {
     const message = {
@@ -123,32 +80,22 @@ export default function useChats(session) {
       time: formatTimestamp(incoming.timestamp),
     }
 
-    setChats((current) =>
-      appendMessage(current, incoming.chatId, message, incoming),
-    )
-  }, [])
-
-  const clearActiveChat = useCallback(() => {
-    setActiveChatId(null)
-  }, [])
+    addMessage(incoming.chatId, message, incoming)
+  }, [addMessage])
 
   return {
     chats,
     activeChat,
     phone,
-    draft,
     showNewChat,
     creatingChat,
     createError,
-    sending,
-    sendError,
     setPhone,
-    setDraft,
-    setActiveChatId,
+    openChat,
     toggleNewChat,
     createChat,
-    sendMessage,
+    addMessage,
     addIncomingMessage,
-    clearActiveChat,
+    clearActiveChat: () => setActiveChatId(null),
   }
 }

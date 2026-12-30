@@ -7,9 +7,10 @@ export default function ChatListItem({ chat, active, onSelect }) {
     <button
       className={`chat-item${active ? ' active' : ''}`}
       type="button"
+      aria-current={active ? 'true' : undefined}
       onClick={() => onSelect(chat.id)}
     >
-      <span className="avatar">{getInitials(chat.title)}</span>
+      <span className="avatar" aria-hidden="true">{getInitials(chat.title)}</span>
       <span className="chat-item-body">
         <span className="chat-item-top">
           <span className="chat-item-title">{chat.title}</span>

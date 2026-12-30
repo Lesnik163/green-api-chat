@@ -23,7 +23,13 @@ export default function ChatSidebar({
           <p className="instance-label">Инстанс {instanceId}</p>
         </div>
         <div className="sidebar-actions">
-          <button className="ghost-btn" type="button" onClick={onToggleNewChat}>
+          <button
+            className="ghost-btn"
+            type="button"
+            aria-expanded={showNewChat}
+            aria-controls={showNewChat ? 'new-chat-form' : undefined}
+            onClick={onToggleNewChat}
+          >
             Новый чат
           </button>
           <button className="ghost-btn" type="button" onClick={onLogout}>

@@ -1,19 +1,23 @@
+import { MAX_MESSAGE_LENGTH } from '../utils/chats.js'
+
 export default function Composer({
   draft,
   sending,
   sendError,
-  onDraftChange,
-  onSendMessage,
+  setDraft,
+  sendMessage,
 }) {
   return (
     <div className="composer-wrap">
-      {sendError && <p className="composer-error">{sendError}</p>}
-      <form className="composer" onSubmit={onSendMessage}>
+      {sendError && <p className="composer-error" role="alert">{sendError}</p>}
+      <form className="composer" onSubmit={sendMessage} aria-busy={sending}>
         <input
           value={draft}
-          onChange={(event) => onDraftChange(event.target.value)}
+          onChange={(event) => setDraft(event.target.value)}
           placeholder="Сообщение"
-          disabled={sending}
+          aria-label="Сообщение"
+          maxLength={MAX_MESSAGE_LENGTH}
+          readOnly={sending}
         />
         <button
           className="primary-btn"

@@ -6,24 +6,33 @@ export default function useAuthSession() {
   const [storedSession] = useState(readSession)
   const [session, setSession] = useState(null)
   const [checkingSession, setCheckingSession] = useState(Boolean(storedSession))
+  const [restoreError, setRestoreError] = useState('')
 
   useEffect(() => {
     if (!storedSession) return
 
-    loginWithCredentials(storedSession)
+    const controller = new AbortController()
+    const { signal } = controller
+    loginWithCredentials(storedSession, signal)
       .then((nextSession) => {
+        if (signal.aborted) return
         saveSession(nextSession)
         setSession(nextSession)
       })
-      .catch(() => {
+      .catch((error) => {
+        if (signal.aborted) return
         clearSession()
+        setRestoreError(error.message)
       })
       .finally(() => {
-        setCheckingSession(false)
+        if (!signal.aborted) setCheckingSession(false)
       })
+
+    return () => controller.abort()
   }, [storedSession])
 
   function login(nextSession) {
+    setRestoreError('')
     saveSession(nextSession)
     setSession(nextSession)
   }
@@ -33,5 +42,5 @@ export default function useAuthSession() {
     setSession(null)
   }
 
-  return { session, checkingSession, login, logout }
+  return { session, checkingSession, restoreError, login, logout }
 }

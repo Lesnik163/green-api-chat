@@ -1,6 +1,6 @@
 # GREEN-API: что нужно для чата
 
-У разработчика нет MAX, ставить его он не хочет, поэтому чат делается для Telegram.
+Приложение использует инстанс Telegram.
 
 Документация:
 
@@ -44,13 +44,11 @@
 ```json
 {
   "webhookUrl": "",
-  "incomingWebhook": "yes",
-  "outgoingWebhook": "yes",
-  "stateWebhook": "yes"
+  "incomingWebhook": "yes"
 }
 ```
 
-После `SetSettings` инстанс может перезапускаться несколько минут.
+Приложение проверяет эти поля через `GetSettings`. При пустом `webhookUrl` оно при необходимости включает только `incomingWebhook` через `SetSettings`. Если webhook уже настроен, приложение не меняет его автоматически. После `SetSettings` инстанс может перезапускаться несколько минут.
 
 Проверка состояния:
 
@@ -143,7 +141,7 @@ POST {{apiUrl}}/waInstance{{idInstance}}/sendMessage/{{apiTokenInstance}}
 - MAX: до 4000 символов
 - Telegram: до 4096 символов
 
-После успешной отправки сразу показать исходящее сообщение в UI. Не ждать входящего уведомления о своём же сообщении.
+После принятия сообщения в очередь (`idMessage`) сразу показать исходящее сообщение в UI. Это не подтверждение доставки. Не ждать входящего уведомления о своём же сообщении.
 
 ## Получение сообщений
 
@@ -176,6 +174,7 @@ POST {{apiUrl}}/waInstance{{idInstance}}/sendMessage/{{apiTokenInstance}}
 ## Минимальный набор методов
 
 - `GetStateInstance`
+- `GetSettings`
 - `SetSettings`
 - `CheckAccount`
 - `SendMessage`
