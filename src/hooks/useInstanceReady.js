@@ -1,54 +1,38 @@
 import { useEffect, useState } from 'react'
 import { ensureHttpNotifications } from '../api/notifications.js'
 
-const prepareCache = new Map()
-
-function prepareInstance(session) {
-  const key = session.idInstance
-  if (!prepareCache.has(key)) {
-    const pending = ensureHttpNotifications(session).catch((error) => {
-      prepareCache.delete(key)
-      throw error
-    })
-    prepareCache.set(key, pending)
-  }
-
-  return prepareCache.get(key)
-}
+const PREPARING = { status: 'preparing' }
 
 export default function useInstanceReady(session) {
-  const [ready, setReady] = useState(false)
-  const [preparing, setPreparing] = useState(true)
-  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState(PREPARING)
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
+    const { signal } = controller
 
-    async function prepare() {
-      setPreparing(true)
-      setError('')
-
+    // Let Strict Mode clean up its first effect before starting instance setup.
+    queueMicrotask(async () => {
+      if (signal.aborted) return
       try {
-        await prepareInstance(session)
-        if (!cancelled) setReady(true)
-      } catch (prepareError) {
-        if (!cancelled) {
-          setReady(false)
-          setError(
-            prepareError.message ||
-              'Не удалось включить получение сообщений.',
-          )
+        await ensureHttpNotifications(session, signal)
+        if (!signal.aborted) setResult({ status: 'ready' })
+      } catch (error) {
+        if (!signal.aborted) {
+          setResult({
+            status: 'error',
+            error: error.message || 'Не удалось включить получение сообщений.',
+          })
         }
-      } finally {
-        if (!cancelled) setPreparing(false)
       }
-    }
+    })
+    return () => controller.abort()
+  }, [session, attempt])
 
-    prepare()
-    return () => {
-      cancelled = true
-    }
-  }, [session])
+  function retry() {
+    setResult(PREPARING)
+    setAttempt((value) => value + 1)
+  }
 
-  return { ready, preparing, error }
+  return { ...result, retry }
 }

@@ -1,36 +1,38 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import Composer from './Composer.jsx'
 import MessageBubble from './MessageBubble.jsx'
 import { getMessageKey } from '../utils/chats.js'
 
-export default function Conversation({
-  chat,
-  draft,
-  sending,
-  sendError,
-  onDraftChange,
-  onSendMessage,
-  onBack,
-}) {
-  const endRef = useRef(null)
+export default function Conversation({ chat, composer, onBack }) {
+  const messagesRef = useRef(null)
+  const currentChat = useRef(null)
+  const nearBottom = useRef(true)
+  const chatId = chat?.id
+  const lastMessage = chat?.messages.at(-1)
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' })
-  }, [chat?.id, chat?.messages.length])
+  useLayoutEffect(() => {
+    const pane = messagesRef.current
+    const changedChat = currentChat.current !== chatId
+    currentChat.current = chatId
+    if (pane && (changedChat || nearBottom.current || lastMessage?.outgoing)) {
+      pane.scrollTop = pane.scrollHeight
+      nearBottom.current = true
+    }
+  }, [chatId, lastMessage])
 
   if (!chat) {
     return (
-      <section className="conversation">
+      <main className="conversation" aria-label="Переписка">
         <div className="empty-state">Выберите чат или создайте новый</div>
-      </section>
+      </main>
     )
   }
 
   return (
-    <section className="conversation">
+    <main className="conversation" aria-labelledby="conversation-title">
       <header className="chat-header">
-        <div>
-          <h2>{chat.title}</h2>
+        <div className="conversation-heading">
+          <h2 id="conversation-title">{chat.title}</h2>
           <p>Текстовые сообщения</p>
         </div>
         <button className="ghost-btn back-btn" type="button" onClick={onBack}>
@@ -38,7 +40,17 @@ export default function Conversation({
         </button>
       </header>
 
-      <div className="messages">
+      <div
+        className="messages"
+        ref={messagesRef}
+        role="log"
+        aria-label="Сообщения"
+        tabIndex={0}
+        onScroll={(event) => {
+          const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
+          nearBottom.current = scrollHeight - scrollTop - clientHeight < 64
+        }}
+      >
         {chat.messages.length === 0 ? (
           <div className="empty-state">Напишите первое сообщение</div>
         ) : (
@@ -46,16 +58,8 @@ export default function Conversation({
             <MessageBubble key={getMessageKey(message)} message={message} />
           ))
         )}
-        <div ref={endRef} />
       </div>
-
-      <Composer
-        draft={draft}
-        sending={sending}
-        sendError={sendError}
-        onDraftChange={onDraftChange}
-        onSendMessage={onSendMessage}
-      />
-    </section>
+      <Composer {...composer} />
+    </main>
   )
 }

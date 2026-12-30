@@ -1,13 +1,15 @@
+const timeFormatter = new Intl.DateTimeFormat('ru-RU', {
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 export function formatTime(date = new Date()) {
-  return date.toLocaleTimeString('ru-RU', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return timeFormatter.format(date)
 }
 
 export function formatTimestamp(timestamp) {
-  if (!timestamp) return formatTime()
-  return formatTime(new Date(timestamp * 1000))
+  const date = new Date(Number(timestamp) * 1000)
+  return timestamp == null || !Number.isFinite(date.getTime()) ? formatTime() : formatTime(date)
 }
 
 export function getInitials(title) {
@@ -20,19 +22,15 @@ export function getInitials(title) {
 }
 
 export function normalizePhone(phone) {
-  let digits = phone.replace(/\D/g, '')
+  const value = phone.trim()
+  if (!/^\+?[\d\s().-]+$/.test(value)) return ''
 
-  if (digits.length === 11 && digits.startsWith('8')) {
-    digits = `7${digits.slice(1)}`
+  let digits = value.replace(/\D/g, '')
+  if (!value.startsWith('+')) {
+    if (digits.startsWith('00')) digits = digits.slice(2)
+    else if (digits.length === 11 && digits.startsWith('8')) digits = `7${digits.slice(1)}`
+    else if (digits.length === 10) digits = `7${digits}`
   }
 
-  if (digits.length === 10) {
-    digits = `7${digits}`
-  }
-
-  if (digits.length < 10 || digits.length > 15) {
-    return ''
-  }
-
-  return digits
+  return /^[1-9]\d{6,14}$/.test(digits) ? digits : ''
 }

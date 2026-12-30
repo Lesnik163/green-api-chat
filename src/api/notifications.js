@@ -1,28 +1,8 @@
-import { getStateInstance } from './greenApi.js'
-import { request } from './request.js'
+import { getStateError, getStateInstance } from './greenApi.js'
+import { ApiError, request } from './request.js'
 import { wait } from '../utils/wait.js'
 
-const HTTP_API_SETTINGS = {
-  webhookUrl: '',
-  incomingWebhook: 'yes',
-  outgoingWebhook: 'yes',
-  outgoingMessageWebhook: 'yes',
-  outgoingAPIMessageWebhook: 'yes',
-  stateWebhook: 'yes',
-}
-
-async function getSettings(credentials) {
-  return request(credentials, 'getSettings')
-}
-
-async function setSettings(credentials, settings) {
-  return request(credentials, 'setSettings', {
-    method: 'POST',
-    body: settings,
-  })
-}
-
-export async function receiveNotification(credentials, signal) {
+function receiveNotification(credentials, signal) {
   return request(credentials, 'receiveNotification', {
     query: { receiveTimeout: '5' },
     timeoutMs: 15000,
@@ -30,11 +10,15 @@ export async function receiveNotification(credentials, signal) {
   })
 }
 
-export async function deleteNotification(credentials, receiptId) {
-  return request(credentials, 'deleteNotification', {
+async function deleteNotification(credentials, receiptId, signal) {
+  const data = await request(credentials, 'deleteNotification', {
     method: 'DELETE',
-    pathSuffix: String(receiptId),
+    pathSuffix: receiptId,
+    signal,
   })
+  if (data?.result !== true) {
+    throw new Error('GREEN-API не подтвердил удаление уведомления.')
+  }
 }
 
 function getIncomingText(body) {
@@ -55,55 +39,95 @@ export function parseIncomingText(notification) {
   const body = notification?.body
   if (body?.typeWebhook !== 'incomingMessageReceived') return null
 
-  const text = getIncomingText(body).trim()
-  if (!text || !body.senderData?.chatId || !body.idMessage) return null
+  const text = getIncomingText(body)
+  if (typeof text !== 'string' || !text.trim() || !body.senderData?.chatId || !body.idMessage) {
+    return null
+  }
 
-  const phone = body.senderData.senderPhoneNumber
+  const chatId = String(body.senderData.chatId)
+  const phone = body.senderData.senderPhoneNumber && !chatId.startsWith('-')
     ? String(body.senderData.senderPhoneNumber)
     : ''
 
   return {
     id: String(body.idMessage),
-    chatId: String(body.senderData.chatId),
+    chatId,
     phone,
     title:
       body.senderData.chatName ||
       body.senderData.senderName ||
-      (phone ? `+${phone}` : String(body.senderData.chatId)),
+      (phone ? `+${phone}` : chatId),
     text,
     timestamp: body.timestamp,
   }
 }
 
-function needsHttpApiSettings(settings) {
-  return (
-    Boolean(settings?.webhookUrl) ||
-    settings?.incomingWebhook !== 'yes' ||
-    settings?.outgoingWebhook !== 'yes' ||
-    settings?.outgoingMessageWebhook !== 'yes' ||
-    settings?.outgoingAPIMessageWebhook !== 'yes' ||
-    settings?.stateWebhook !== 'yes'
-  )
+export async function pollNotifications(credentials, signal, { onIncoming, onConnectionChange }) {
+  let retryDelay = 1000
+  while (!signal.aborted) {
+    try {
+      const notification = await receiveNotification(credentials, signal)
+      if (signal.aborted) return
+
+      if (notification?.receiptId != null) {
+        const incoming = parseIncomingText(notification)
+        if (incoming) onIncoming(incoming)
+        await deleteNotification(credentials, notification.receiptId, signal)
+      } else {
+        // Some gateway errors manifest as an immediate empty response.
+        await wait(250, signal)
+      }
+
+      if (signal.aborted) return
+      onConnectionChange(true)
+      retryDelay = 1000
+    } catch (error) {
+      if (signal.aborted) return
+      onConnectionChange(false)
+      await wait(retryDelay, signal).catch(() => {})
+      const maxDelay = error?.status === 429 ? 30000 : 15000
+      retryDelay = Math.min(retryDelay * 2, maxDelay)
+    }
+  }
 }
 
-async function waitUntilAuthorized(credentials) {
-  for (let attempt = 0; attempt < 36; attempt += 1) {
-    const data = await getStateInstance(credentials)
-    if (data?.stateInstance === 'authorized') return
-    await wait(5000)
+export async function ensureHttpNotifications(credentials, signal) {
+  const settings = await request(credentials, 'getSettings', { signal })
+  if (!settings || !['yes', 'no'].includes(settings.incomingWebhook)) {
+    throw new Error('Не удалось прочитать настройки уведомлений GREEN-API.')
+  }
+  if (settings.webhookUrl) {
+    throw new Error('У инстанса настроен webhook. Для HTTP-уведомлений очистите webhookUrl в кабинете GREEN-API.')
+  }
+  if (settings.incomingWebhook === 'yes') return
+
+  const result = await request(credentials, 'setSettings', {
+    body: { incomingWebhook: 'yes' },
+    signal,
+  })
+  if (result?.saveSettings !== true) {
+    throw new Error('GREEN-API не сохранил настройки уведомлений.')
   }
 
-  throw new Error('Инстанс не успел перезапуститься. Обновите страницу позже.')
-}
+  const deadline = Date.now() + 5 * 60_000
+  while (Date.now() < deadline) {
+    await wait(5000, signal)
+    try {
+      const { stateInstance } = (await getStateInstance(credentials, signal)) ?? {}
+      if (stateInstance === 'starting' || stateInstance === 'notAuthorized') continue
+      if (stateInstance !== 'authorized') throw new Error(getStateError(stateInstance))
 
-export async function ensureHttpNotifications(credentials) {
-  const settings = await getSettings(credentials)
-  if (!needsHttpApiSettings(settings)) {
-    return false
+      const current = await request(credentials, 'getSettings', { signal })
+      if (current?.incomingWebhook === 'yes' && !current.webhookUrl) return
+      if (current?.webhookUrl) {
+        throw new Error('В кабинете GREEN-API указан webhookUrl. Очистите его и повторите попытку.')
+      }
+    } catch (error) {
+      if (signal?.aborted || !(error instanceof ApiError) ||
+        (error.status && error.status < 500 && error.status !== 429)) {
+        throw error
+      }
+    }
   }
-
-  await setSettings(credentials, HTTP_API_SETTINGS)
-  await wait(5000)
-  await waitUntilAuthorized(credentials)
-  return true
+  throw new Error('Настройки уведомлений пока не применились. Попробуйте ещё раз.')
 }

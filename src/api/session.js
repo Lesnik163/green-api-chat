@@ -20,9 +20,17 @@ export function readSession() {
 }
 
 export function saveSession(session) {
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
+  } catch {
+    // The current session still works when browser storage is unavailable.
+  }
 }
 
 export function clearSession() {
-  sessionStorage.removeItem(SESSION_KEY)
+  try {
+    sessionStorage.removeItem(SESSION_KEY)
+  } catch {
+    // Also allow logging out when browser storage is unavailable.
+  }
 }

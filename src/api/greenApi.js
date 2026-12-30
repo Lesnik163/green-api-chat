@@ -1,4 +1,4 @@
-import { request } from './request.js'
+import { ApiError, request } from './request.js'
 
 const DEFAULT_API_URL = 'https://api.green-api.com'
 
@@ -11,37 +11,54 @@ const STATE_MESSAGES = {
 }
 
 export function getDefaultApiUrl() {
-  return import.meta.env.VITE_GREEN_API_URL || DEFAULT_API_URL
+  return import.meta.env.DEV
+    ? import.meta.env.VITE_GREEN_API_URL || DEFAULT_API_URL
+    : DEFAULT_API_URL
 }
 
 export function getDefaultCredentials() {
   return {
     apiUrl: getDefaultApiUrl(),
-    idInstance: import.meta.env.VITE_GREEN_API_ID_INSTANCE || '',
-    apiTokenInstance: import.meta.env.VITE_GREEN_API_TOKEN_INSTANCE || '',
+    idInstance: (import.meta.env.DEV && import.meta.env.VITE_GREEN_API_ID_INSTANCE) || '',
+    apiTokenInstance: (import.meta.env.DEV && import.meta.env.VITE_GREEN_API_TOKEN_INSTANCE) || '',
   }
 }
 
-export function normalizeCredentials(credentials) {
-  return {
-    apiUrl: credentials.apiUrl.trim() || getDefaultApiUrl(),
-    idInstance: credentials.idInstance.trim(),
-    apiTokenInstance: credentials.apiTokenInstance.trim(),
+function normalizeApiUrl(input) {
+  const error = 'Укажите HTTPS-адрес API из кабинета GREEN-API.'
+  let url
+  try {
+    url = new URL(input)
+  } catch {
+    throw new Error(error)
   }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error(error)
+  }
+  return url.href.replace(/\/+$/, '')
 }
 
 export function getStateError(stateInstance) {
   if (stateInstance === 'authorized') return ''
-  return STATE_MESSAGES[stateInstance] || `Инстанс в состоянии ${stateInstance}`
+  return Object.hasOwn(STATE_MESSAGES, stateInstance)
+    ? STATE_MESSAGES[stateInstance]
+    : 'Не удалось определить состояние инстанса GREEN-API.'
 }
 
-export async function getStateInstance(credentials) {
-  return request(credentials, 'getStateInstance')
+export function getStateInstance(credentials, signal) {
+  return request(credentials, 'getStateInstance', { signal })
 }
 
-export async function loginWithCredentials(credentials) {
-  const normalized = normalizeCredentials(credentials)
-  const data = await getStateInstance(normalized)
+export async function loginWithCredentials(credentials, signal) {
+  const normalized = {
+    apiUrl: normalizeApiUrl(credentials.apiUrl.trim() || getDefaultApiUrl()),
+    idInstance: credentials.idInstance.trim(),
+    apiTokenInstance: credentials.apiTokenInstance.trim(),
+  }
+  if (!/^\d+$/.test(normalized.idInstance) || !normalized.apiTokenInstance) {
+    throw new Error('Укажите числовой idInstance и токен инстанса.')
+  }
+  const data = await getStateInstance(normalized, signal)
   const error = getStateError(data?.stateInstance)
 
   if (error) {
@@ -71,10 +88,11 @@ function getCheckAccountError(data) {
   return data?.reason || data?.message || 'Не удалось проверить номер телефона.'
 }
 
-export async function checkAccount(credentials, phone) {
+export async function checkAccount(credentials, phone, signal) {
   const data = await request(credentials, 'checkAccount', {
     method: 'POST',
     body: { phoneNumber: Number(phone) },
+    signal,
   })
 
   if (data?.status === false) {
@@ -94,11 +112,16 @@ export async function checkAccount(credentials, phone) {
   }
 }
 
-export async function sendTextMessage(credentials, chatId, message) {
-  const data = await request(credentials, 'sendMessage', {
-    method: 'POST',
-    body: { chatId, message },
-  })
+export async function sendTextMessage(credentials, chatId, message, signal) {
+  let data
+  try {
+    data = await request(credentials, 'sendMessage', { body: { chatId, message }, signal })
+  } catch (error) {
+    if (error instanceof ApiError && (!error.status || error.status >= 500)) {
+      throw new Error('Не удалось подтвердить отправку. Проверьте Telegram перед повтором.')
+    }
+    throw error
+  }
 
   if (!data?.idMessage) {
     throw new Error('GREEN-API не вернул идентификатор сообщения.')

@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getDefaultCredentials, loginWithCredentials } from '../api/greenApi.js'
 
-const defaultCredentials = getDefaultCredentials()
-
-export default function useLoginForm(onLogin) {
-  const [credentials, setCredentials] = useState(defaultCredentials)
-  const [error, setError] = useState('')
+export default function useLoginForm(onLogin, restoreError) {
+  const [credentials, setCredentials] = useState(getDefaultCredentials)
+  const [error, setError] = useState(restoreError)
   const [loading, setLoading] = useState(false)
+  const pending = useRef(null)
+
+  useEffect(() => () => pending.current?.abort(), [])
 
   const canSubmit = Boolean(
     credentials.apiUrl.trim() &&
@@ -16,23 +17,29 @@ export default function useLoginForm(onLogin) {
   )
 
   function updateField(name, value) {
+    setError('')
     setCredentials((current) => ({ ...current, [name]: value }))
   }
 
   async function submit(event) {
     event.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || pending.current) return
 
+    const controller = new AbortController()
+    pending.current = controller
     setLoading(true)
     setError('')
 
     try {
-      const session = await loginWithCredentials(credentials)
-      onLogin(session)
+      const session = await loginWithCredentials(credentials, controller.signal)
+      if (!controller.signal.aborted) onLogin(session)
     } catch (loginError) {
-      setError(loginError.message || 'Не удалось проверить учётные данные.')
+      if (!controller.signal.aborted) {
+        setError(loginError.message || 'Не удалось проверить учётные данные.')
+      }
     } finally {
-      setLoading(false)
+      pending.current = null
+      if (!controller.signal.aborted) setLoading(false)
     }
   }
 

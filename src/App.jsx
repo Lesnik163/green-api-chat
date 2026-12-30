@@ -5,14 +5,14 @@ import useAuthSession from './hooks/useAuthSession.js'
 import './App.css'
 
 export default function App() {
-  const { session, checkingSession, login, logout } = useAuthSession()
+  const { session, checkingSession, restoreError, login, logout } = useAuthSession()
 
   if (checkingSession) {
     return <StatusScreen message="Проверяем сохранённый вход..." />
   }
 
   if (!session) {
-    return <LoginScreen onLogin={login} />
+    return <LoginScreen onLogin={login} restoreError={restoreError} />
   }
 
   return <ChatLayout session={session} onLogout={logout} />

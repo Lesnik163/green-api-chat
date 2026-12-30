@@ -1,10 +1,18 @@
 const REQUEST_TIMEOUT_MS = 20000
 
 function buildUrl(credentials, method, { query, pathSuffix } = {}) {
-  const apiUrl = credentials.apiUrl.replace(/\/$/, '')
-  const suffix = pathSuffix ? `/${pathSuffix}` : ''
+  const apiUrl = credentials.apiUrl.replace(/\/+$/, '')
+  const suffix = pathSuffix == null ? '' : `/${encodeURIComponent(pathSuffix)}`
   const search = query ? `?${new URLSearchParams(query)}` : ''
-  return `${apiUrl}/waInstance${credentials.idInstance}/${method}/${credentials.apiTokenInstance}${suffix}${search}`
+  const { idInstance, apiTokenInstance } = credentials
+  return `${apiUrl}/waInstance${encodeURIComponent(idInstance)}/${method}/${encodeURIComponent(apiTokenInstance)}${suffix}${search}`
+}
+
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message)
+    this.status = status
+  }
 }
 
 async function parseResponse(response) {
@@ -21,11 +29,15 @@ async function parseResponse(response) {
 
   if (!response.ok) {
     const message =
-      data?.message ||
-      data?.error ||
-      data?.reason ||
+      [data?.message, data?.error, data?.reason].find(
+        (value) => typeof value === 'string' && value.trim(),
+      ) ||
       `GREEN-API вернул ошибку ${response.status}`
-    throw new Error(message)
+    throw new ApiError(message, response.status)
+  }
+
+  if (text && data === null && text.trim() !== 'null') {
+    throw new ApiError('GREEN-API вернул некорректный ответ.', response.status)
   }
 
   return data
@@ -41,43 +53,36 @@ export async function request(credentials, method, options = {}) {
     signal,
     ...rest
   } = options
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
-  const abortFromParent = () => controller.abort()
-
-  if (signal) {
-    if (signal.aborted) controller.abort()
-    else signal.addEventListener('abort', abortFromParent)
+  const timeout = AbortSignal.timeout(timeoutMs)
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const hasBody = body !== undefined
+  const requestHeaders = new Headers(headers)
+  if (hasBody && !requestHeaders.has('Content-Type')) {
+    requestHeaders.set('Content-Type', 'application/json')
   }
 
   try {
     const response = await fetch(buildUrl(credentials, method, { query, pathSuffix }), {
       ...rest,
-      method: rest.method || (body ? 'POST' : 'GET'),
-      headers: body
-        ? { 'Content-Type': 'application/json', ...headers }
-        : headers,
-      body: body ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
+      method: rest.method || (hasBody ? 'POST' : 'GET'),
+      headers: requestHeaders,
+      body: hasBody ? JSON.stringify(body) : undefined,
+      signal: requestSignal,
+      cache: 'no-store',
+      redirect: 'error',
     })
-    return parseResponse(response)
+    return await parseResponse(response)
   } catch (error) {
     if (signal?.aborted) {
       throw error
     }
 
-    const isNetworkError =
-      !(error instanceof Error) ||
-      error.name === 'AbortError' ||
-      error.name === 'TypeError'
-
-    if (!isNetworkError) {
-      throw error
+    if (timeout.aborted) {
+      throw new ApiError('GREEN-API не ответил вовремя. Попробуйте ещё раз.')
     }
-
-    throw new Error('Не удалось связаться с GREEN-API. Проверьте apiUrl и интернет.')
-  } finally {
-    clearTimeout(timeoutId)
-    signal?.removeEventListener('abort', abortFromParent)
+    if (error instanceof TypeError) {
+      throw new ApiError('Не удалось связаться с GREEN-API. Проверьте apiUrl и интернет.')
+    }
+    throw error
   }
 }
