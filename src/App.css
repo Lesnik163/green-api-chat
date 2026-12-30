@@ -32,6 +32,17 @@
   line-height: 1.4;
 }
 
+.form-error {
+  margin: 0 0 8px;
+  color: #ff8a8a;
+  text-align: center;
+  font-size: 14px;
+}
+
+.session-check {
+  color: var(--text-muted);
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -120,11 +131,18 @@
   font-weight: 600;
 }
 
+.instance-label {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .ghost-btn {
   background: transparent;
   color: var(--accent);
   padding: 8px 10px;
   border-radius: 10px;
+  white-space: nowrap;
 }
 
 .ghost-btn:hover {
@@ -133,6 +151,7 @@
 
 .sidebar-actions {
   display: flex;
+  flex: none;
   gap: 4px;
 }
 

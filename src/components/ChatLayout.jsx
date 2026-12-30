@@ -3,7 +3,7 @@ import ChatSidebar from './ChatSidebar.jsx'
 import Conversation from './Conversation.jsx'
 import { formatTime, normalizePhone } from '../utils/chat.js'
 
-export default function ChatLayout({ onLogout }) {
+export default function ChatLayout({ session, onLogout }) {
   const [chats, setChats] = useState([])
   const [activeChatId, setActiveChatId] = useState(null)
   const [phone, setPhone] = useState('')
@@ -73,6 +73,7 @@ export default function ChatLayout({ onLogout }) {
         activeChatId={activeChatId}
         phone={phone}
         showNewChat={showNewChat}
+        instanceId={session.idInstance}
         onPhoneChange={setPhone}
         onToggleNewChat={() => setShowNewChat((value) => !value)}
         onCreateChat={createChat}
