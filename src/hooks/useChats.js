@@ -1,15 +1,11 @@
 import { useCallback, useMemo, useState } from 'react'
-import { checkAccount } from '../api/greenApi.js'
-import { formatTime, normalizePhone } from '../utils/chat.js'
-
-function createChatFromAccount(account) {
-  return {
-    id: account.chatId,
-    phone: account.phone,
-    title: account.username || `+${account.phone}`,
-    messages: [],
-  }
-}
+import { checkAccount, sendTextMessage } from '../api/greenApi.js'
+import {
+  MAX_MESSAGE_LENGTH,
+  appendMessage,
+  createChatFromAccount,
+} from '../utils/chats.js'
+import { formatTime, formatTimestamp, normalizePhone } from '../utils/chat.js'
 
 export default function useChats(session) {
   const [chats, setChats] = useState([])
@@ -19,6 +15,8 @@ export default function useChats(session) {
   const [showNewChat, setShowNewChat] = useState(false)
   const [creatingChat, setCreatingChat] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
 
   const activeChat = useMemo(
     () => chats.find((chat) => chat.id === activeChatId) ?? null,
@@ -82,29 +80,53 @@ export default function useChats(session) {
   )
 
   const sendMessage = useCallback(
-    (event) => {
+    async (event) => {
       event.preventDefault()
       const text = draft.trim()
-      if (!text || !activeChat) return
+      if (!text || !activeChat || sending) return
 
-      const message = {
-        id: `${Date.now()}`,
-        text,
-        outgoing: true,
-        time: formatTime(),
+      if (text.length > MAX_MESSAGE_LENGTH) {
+        setSendError('Сообщение длиннее 4096 символов.')
+        return
       }
 
-      setChats((current) =>
-        current.map((chat) =>
-          chat.id === activeChat.id
-            ? { ...chat, messages: [...chat.messages, message] }
-            : chat,
-        ),
-      )
-      setDraft('')
+      setSending(true)
+      setSendError('')
+
+      try {
+        const idMessage = await sendTextMessage(session, activeChat.id, text)
+        const message = {
+          id: idMessage,
+          text,
+          outgoing: true,
+          time: formatTime(),
+        }
+
+        setChats((current) =>
+          appendMessage(current, activeChat.id, message, activeChat),
+        )
+        setDraft('')
+      } catch (error) {
+        setSendError(error.message || 'Не удалось отправить сообщение.')
+      } finally {
+        setSending(false)
+      }
     },
-    [activeChat, draft],
+    [activeChat, draft, sending, session],
   )
+
+  const addIncomingMessage = useCallback((incoming) => {
+    const message = {
+      id: incoming.id,
+      text: incoming.text,
+      outgoing: false,
+      time: formatTimestamp(incoming.timestamp),
+    }
+
+    setChats((current) =>
+      appendMessage(current, incoming.chatId, message, incoming),
+    )
+  }, [])
 
   const clearActiveChat = useCallback(() => {
     setActiveChatId(null)
@@ -118,12 +140,15 @@ export default function useChats(session) {
     showNewChat,
     creatingChat,
     createError,
+    sending,
+    sendError,
     setPhone,
     setDraft,
     setActiveChatId,
     toggleNewChat,
     createChat,
     sendMessage,
+    addIncomingMessage,
     clearActiveChat,
   }
 }

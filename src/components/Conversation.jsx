@@ -1,13 +1,23 @@
+import { useEffect, useRef } from 'react'
 import Composer from './Composer.jsx'
 import MessageBubble from './MessageBubble.jsx'
+import { getMessageKey } from '../utils/chats.js'
 
 export default function Conversation({
   chat,
   draft,
+  sending,
+  sendError,
   onDraftChange,
   onSendMessage,
   onBack,
 }) {
+  const endRef = useRef(null)
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end' })
+  }, [chat?.id, chat?.messages.length])
+
   if (!chat) {
     return (
       <section className="conversation">
@@ -33,13 +43,16 @@ export default function Conversation({
           <div className="empty-state">Напишите первое сообщение</div>
         ) : (
           chat.messages.map((message) => (
-            <MessageBubble key={message.id} message={message} />
+            <MessageBubble key={getMessageKey(message)} message={message} />
           ))
         )}
+        <div ref={endRef} />
       </div>
 
       <Composer
         draft={draft}
+        sending={sending}
+        sendError={sendError}
         onDraftChange={onDraftChange}
         onSendMessage={onSendMessage}
       />

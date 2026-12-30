@@ -5,6 +5,11 @@ export function formatTime(date = new Date()) {
   })
 }
 
+export function formatTimestamp(timestamp) {
+  if (!timestamp) return formatTime()
+  return formatTime(new Date(timestamp * 1000))
+}
+
 export function getInitials(title) {
   if (title.startsWith('@')) {
     const letters = title.replace(/[^a-zA-Zа-яА-ЯёЁ]/g, '')
