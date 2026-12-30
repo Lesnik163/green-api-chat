@@ -1,14 +1,22 @@
-import { useState } from 'react'
 import ChatLayout from './components/ChatLayout.jsx'
 import LoginScreen from './components/LoginScreen.jsx'
+import useAuthSession from './hooks/useAuthSession.js'
 import './App.css'
 
 export default function App() {
-  const [session, setSession] = useState(null)
+  const { session, checkingSession, login, logout } = useAuthSession()
 
-  if (!session) {
-    return <LoginScreen onLogin={setSession} />
+  if (checkingSession) {
+    return (
+      <main className="login-page">
+        <p className="session-check">Проверяем сохранённый вход...</p>
+      </main>
+    )
   }
 
-  return <ChatLayout onLogout={() => setSession(null)} />
+  if (!session) {
+    return <LoginScreen onLogin={login} />
+  }
+
+  return <ChatLayout session={session} onLogout={logout} />
 }

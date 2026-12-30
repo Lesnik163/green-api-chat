@@ -5,6 +5,7 @@ export default function ChatSidebar({
   activeChatId,
   phone,
   showNewChat,
+  instanceId,
   onPhoneChange,
   onToggleNewChat,
   onCreateChat,
@@ -16,7 +17,10 @@ export default function ChatSidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <h2>Чаты</h2>
+        <div>
+          <h2>Чаты</h2>
+          <p className="instance-label">Инстанс {instanceId}</p>
+        </div>
         <div className="sidebar-actions">
           <button className="ghost-btn" type="button" onClick={onToggleNewChat}>
             Новый чат

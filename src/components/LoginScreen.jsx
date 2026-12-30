@@ -1,19 +1,49 @@
 import { useState } from 'react'
+import { getDefaultCredentials, loginWithCredentials } from '../api/greenApi.js'
+
+const defaultCredentials = getDefaultCredentials()
+
+function Field({ label, children }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  )
+}
 
 export default function LoginScreen({ onLogin }) {
-  const [idInstance, setIdInstance] = useState('')
-  const [apiTokenInstance, setApiTokenInstance] = useState('')
+  const [apiUrl, setApiUrl] = useState(defaultCredentials.apiUrl)
+  const [idInstance, setIdInstance] = useState(defaultCredentials.idInstance)
+  const [apiTokenInstance, setApiTokenInstance] = useState(
+    defaultCredentials.apiTokenInstance,
+  )
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  const canSubmit = Boolean(idInstance.trim() && apiTokenInstance.trim())
+  const canSubmit = Boolean(
+    apiUrl.trim() && idInstance.trim() && apiTokenInstance.trim() && !loading,
+  )
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     if (!canSubmit) return
 
-    onLogin({
-      idInstance: idInstance.trim(),
-      apiTokenInstance: apiTokenInstance.trim(),
-    })
+    setLoading(true)
+    setError('')
+
+    try {
+      const session = await loginWithCredentials({
+        apiUrl,
+        idInstance,
+        apiTokenInstance,
+      })
+      onLogin(session)
+    } catch (loginError) {
+      setError(loginError.message || 'Не удалось проверить учётные данные.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -23,18 +53,25 @@ export default function LoginScreen({ onLogin }) {
         <h1>Вход в чат</h1>
         <p>Введите учётные данные GREEN-API, чтобы открыть переписку.</p>
 
-        <label className="field">
-          <span>idInstance</span>
+        <Field label="apiUrl">
+          <input
+            value={apiUrl}
+            onChange={(event) => setApiUrl(event.target.value)}
+            placeholder="https://api.green-api.com"
+            autoComplete="url"
+          />
+        </Field>
+
+        <Field label="idInstance">
           <input
             value={idInstance}
             onChange={(event) => setIdInstance(event.target.value)}
             placeholder="1100000000"
             autoComplete="username"
           />
-        </label>
+        </Field>
 
-        <label className="field">
-          <span>apiTokenInstance</span>
+        <Field label="apiTokenInstance">
           <input
             value={apiTokenInstance}
             onChange={(event) => setApiTokenInstance(event.target.value)}
@@ -42,10 +79,12 @@ export default function LoginScreen({ onLogin }) {
             type="password"
             autoComplete="current-password"
           />
-        </label>
+        </Field>
+
+        {error && <p className="form-error">{error}</p>}
 
         <button className="primary-btn" type="submit" disabled={!canSubmit}>
-          Войти
+          {loading ? 'Проверяем...' : 'Войти'}
         </button>
       </form>
     </main>
